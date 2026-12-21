@@ -1,0 +1,47 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+*.nupkg
+TestResults/
+*.db
+*.db-shm
+*.db-wal
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# Node / Web
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+*.local
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Runtime storage (local dev)
+storage/
+tmp/
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
