@@ -1,0 +1,54 @@
+// =============================================================================
+// DataLens — Power BI DAX Measures Library
+// Import fact_sales, dim_date, dim_store, and dim_product into Power BI Desktop
+// =============================================================================
+
+Total Revenue =
+SUM ( fact_sales[revenue] )
+
+Total Cost =
+SUM ( fact_sales[cost] )
+
+Gross Profit =
+[Total Revenue] - [Total Cost]
+
+Gross Margin % =
+DIVIDE ( [Gross Profit], [Total Revenue], 0 )
+
+Total Units =
+SUM ( fact_sales[quantity] )
+
+Avg Order Value =
+DIVIDE ( [Total Revenue], COUNTROWS ( fact_sales ), 0 )
+
+Promo Revenue =
+CALCULATE ( [Total Revenue], fact_sales[is_promotion] = 1 )
+
+Promo Revenue Share % =
+DIVIDE ( [Promo Revenue], [Total Revenue], 0 )
+
+Revenue YoY % =
+VAR CurrentRev = [Total Revenue]
+VAR PriorRev = CALCULATE ( [Total Revenue], SAMEPERIODLASTYEAR ( dim_date[date_key] ) )
+RETURN
+    DIVIDE ( CurrentRev - PriorRev, PriorRev, BLANK () )
+
+Revenue Rolling 28D =
+CALCULATE (
+    [Total Revenue],
+    DATESINPERIOD ( dim_date[date_key], MAX ( dim_date[date_key] ), -28, DAY )
+)
+
+Daily SKU Velocity =
+DIVIDE ( [Total Units], DISTINCTCOUNT ( fact_sales[date_key] ), 0 )
+
+Inventory Risk Tier =
+VAR AvgVel = AVERAGEX ( ALL ( dim_product ), [Daily SKU Velocity] )
+VAR ThisVel = [Daily SKU Velocity]
+RETURN
+    SWITCH (
+        TRUE (),
+        ThisVel >= AvgVel * 1.35, "High Velocity (Reorder Watch)",
+        ThisVel <= AvgVel * 0.65, "Slow Mover (Overstock Risk)",
+        "Balanced"
+    )
