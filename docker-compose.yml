@@ -1,0 +1,123 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: datalens-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-datalens}
+      POSTGRES_USER: ${POSTGRES_USER:-datalens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-datalens_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-datalens} -d ${POSTGRES_DB:-datalens}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: datalens-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  analytics:
+    build:
+      context: ./services/analytics
+      dockerfile: Dockerfile
+    container_name: datalens-analytics
+    restart: unless-stopped
+    environment:
+      ANALYTICS_SERVICE_KEY: ${ANALYTICS_SERVICE_KEY:-dev_internal_service_key_change_me}
+      ANALYTICS_STORAGE_ROOT: /app/storage
+      ANALYTICS_LOG_LEVEL: ${ANALYTICS_LOG_LEVEL:-INFO}
+    volumes:
+      - datalens_storage:/app/storage
+    ports:
+      - "${ANALYTICS_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: src/DataLens.Api/Dockerfile
+    container_name: datalens-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:5000
+      Database__Provider: PostgreSQL
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-datalens};Username=${POSTGRES_USER:-datalens};Password=${POSTGRES_PASSWORD:-datalens_dev_password}
+      ConnectionStrings__Redis: redis:6379
+      Jwt__Issuer: ${Jwt__Issuer:-DataLens}
+      Jwt__Audience: ${Jwt__Audience:-DataLens.Clients}
+      Jwt__SecretKey: ${Jwt__SecretKey:-DEV_ONLY_REPLACE_WITH_MIN_32_CHAR_SECRET_KEY}
+      AnalyticsService__BaseUrl: http://analytics:8000
+      AnalyticsService__ServiceKey: ${ANALYTICS_SERVICE_KEY:-dev_internal_service_key_change_me}
+      Storage__RootPath: /app/storage
+      Cors__AllowedOrigins__0: http://localhost:${WEB_PORT:-5173}
+      Cors__AllowedOrigins__1: http://localhost:3000
+    volumes:
+      - datalens_storage:/app/storage
+    ports:
+      - "${API_PORT:-5000}:5000"
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: src/DataLens.Worker/Dockerfile
+    container_name: datalens-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Database__Provider: PostgreSQL
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-datalens};Username=${POSTGRES_USER:-datalens};Password=${POSTGRES_PASSWORD:-datalens_dev_password}
+      AnalyticsService__BaseUrl: http://analytics:8000
+      AnalyticsService__ServiceKey: ${ANALYTICS_SERVICE_KEY:-dev_internal_service_key_change_me}
+      Storage__RootPath: /app/storage
+    volumes:
+      - datalens_storage:/app/storage
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:5000/api}
+    container_name: datalens-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-5173}:80"
+
+volumes:
+  postgres_data:
+  redis_data:
+  datalens_storage:
